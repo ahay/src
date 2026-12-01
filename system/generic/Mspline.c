@@ -36,8 +36,8 @@ static int compare_table (const void *a, const void *b)
 
 int main(int argc, char* argv[])
 {
-    int nd, n1, i1, n2, i2, two, id, *index=NULL;
-    float x, o1, d1, *table1=NULL, *trace=NULL, x0, dx, *fp=NULL;
+    int nd, n1, i1, n2, i2, nd2, id2, two, id, *index=NULL;
+    float x, x2, o1, d1, *table1=NULL, *trace=NULL, x0, dx, *fp=NULL;
     bool reginput, sort;
     sf_file in=NULL, out=NULL, pattern=NULL;
 
@@ -131,12 +131,26 @@ int main(int argc, char* argv[])
 		table2[id][0] = table[index[id]][0];
 		table2[id][1] = table[index[id]][1];
 	      }
-
-	      spline_coeffs(table2);
-	    } else {
-	      spline_coeffs(table);
+	      /* remove duplicates */
+	      nd2 = nd;
+	      id2 = 1;
+	      x2 = table[0][0] = table2[0][0];
+	      table[0][1] = table2[0][1];
+	      for (id=1; id < nd; id++) {
+		if (SF_ABS(table2[id][0] - x2) < d1) {
+		  /* skip */
+		  nd2--;
+		} else {
+		  x2 = table[id2][0] = table2[id][0];
+		  table[id2][1] = table2[id][1];
+		  id2++;
+		}
+	      }
+	      spline3_close();
+	      spline3_init(nd2,fp);
 	    }
-
+	    
+	    spline_coeffs(table);
 	    for (i1=0; i1 < n1; i1++) {
 		x = o1 + i1*d1;
 		trace[i1] = spline_eval(x);

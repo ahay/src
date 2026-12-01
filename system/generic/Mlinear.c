@@ -41,8 +41,8 @@ static int compare_table (const void *a, const void *b)
 
 int main(int argc, char* argv[])
 {
-    int nd, n1, i1, n2, i2, two, id, *index, rect, iter, niter, nw;
-    float x, o1, d1, *trace, *datr, *modl;
+    int nd, n1, i1, n2, i2, two, id, *index, rect, iter, niter, nw, id2, nd2;
+    float x, o1, d1, x2, *trace, *datr, *modl;
     bool sort;
     sf_triangle tr;
     sf_file in, out, pattern;
@@ -95,7 +95,6 @@ int main(int argc, char* argv[])
     sf_putfloat(out,"d1",d1);
 
     trace = sf_floatalloc(n1);
-
     table = sf_floatalloc2(nd,2);
     
     if (sort) {
@@ -130,11 +129,23 @@ int main(int argc, char* argv[])
 		table2[0][id] = table[0][index[id]];
 		table2[1][id] = table[1][index[id]];
 	    }
-
-	    free(table[0]);
-	    free(table);
-
-	    table = table2;
+	    /* remove duplicates */
+	    nd2 = nd;
+	    id2 = 1;
+	    x2 = table[0][0] = table2[0][0];
+	    table[0][1] = table2[0][1];
+	    for (id=1; id < nd; id++) {
+	      if (SF_ABS(table2[id][0] - x2) < d1) {
+		/* skip */
+		nd2--;
+	      } else {
+		x2 = table[id2][0] = table2[id][0];
+		table[id2][1] = table2[id][1];
+		id2++;
+	      }
+	    }
+	    linear_close();
+	    linear_init(nd2);
 	}
 
 	linear_coeffs(table[0],table[1]);
