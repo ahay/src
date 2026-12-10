@@ -209,6 +209,7 @@ void stretch(fint1 str                  /* interpolation object */,
 /*< trace interpolation >*/
 {
     int i2, it, im, ip, i;
+    bool inside;
     float t, tp;
 
     tp = -1.;
@@ -218,8 +219,13 @@ void stretch(fint1 str                  /* interpolation object */,
 	t = o2+i2*d2;
 	t = map(t,i2);
 	t = (t-o1)/d1;
-	it = floorf(t);
-	if (it < 0 || it >= n1 || 
+	/* A NaN (map() may return one, e.g. sqrtf of a negative number) or a
+	   position beyond the trace has no sample. Converting a NaN to int is
+	   undefined: it gives INT_MIN on x86, which zeroes the sample, and 0 on
+	   arm64, which keeps the NaN and spreads it. Test before converting. */
+	inside = (t >= 0. && t < n1);
+	it = inside? (int) floorf(t): -1;
+	if (!inside || 
 	    (tp > 0. && fabsf(t-tp) < maxstr)) { /* too much stretch */
 	    trace[i2]=0.;
 	    if (ip < 0 || ip != i2-1) {
