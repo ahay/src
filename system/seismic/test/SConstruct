@@ -11,21 +11,18 @@ Flow('mod',None,
      nsp=5 mag=2,1,1,1,1 k1=11,18,33,56,70 k2=28,19,19,19,19
      ''')
 Flow('dat','mod','velmod h0=-1 dh=0.141026 nh=40 slowness=y half=n')
-Flow('dat.attr','dat','attr',stdout=-1)
+Flow('dat.attr','dat','attr')
 
 # the scan and its inverse inherit the property
 Flow('scan','dat','vscan slowness=y half=n')
-Flow('scan.attr','scan','attr',stdout=-1)
+Flow('scan.attr','scan','attr')
 Flow('back','scan','velmod slowness=y half=n')
-Flow('back.attr','back','attr',stdout=-1)
+Flow('back.attr','back','attr')
 
 for case in ('dat','scan','back'):
-    Command(case+'.nonan',case+'.attr',
-            '''
-            if grep -qi nan $SOURCE; then
-                echo "NaN in %s" >&2; cat $SOURCE >&2; exit 1
-            fi
-            echo ok > $TARGET
-            ''' % case)
+    # fails when the attr listing mentions nan
+    Command(case+'.nonan',case+'.attr','! grep -qi nan $SOURCE && echo ok > $TARGET')
+
+Default('dat.nonan','scan.nonan','back.nonan')
 
 End()
