@@ -209,13 +209,14 @@ void stretch(fint1 str                  /* interpolation object */,
 /*< trace interpolation >*/
 {
     int i2, it, im, ip, i;
-    bool inside;
     float t, tp;
 
     tp = -1.;
     ip = -1;
     im = str->nt;
     for (i2=0; i2 < n2; i2++) {
+	bool inside;
+
 	t = o2+i2*d2;
 	t = map(t,i2);
 	t = (t-o1)/d1;
