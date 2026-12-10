@@ -1,0 +1,28 @@
+from rsf.proj import *
+
+# sfvelmod with a negative first offset (h0=-1): hyperb() takes sqrtf of a
+# negative number, so stretch() receives a NaN position. The result must not
+# depend on how the platform converts a NaN to int (INT_MIN on x86, 0 on arm64):
+# the NaN position has no sample, the output sample is zero, and no NaN
+# reaches the data. Taken from book/bei/vela/vscan.
+Flow('mod',None,
+     '''
+     spike n1=75 n2=35 d1=0.0533333 d2=0.0242157 o1=0 o2=0.01
+     nsp=5 mag=2,1,1,1,1 k1=11,18,33,56,70 k2=28,19,19,19,19
+     ''')
+Flow('dat','mod','velmod h0=-1 dh=0.141026 nh=40 slowness=y half=n')
+Flow('dat.attr','dat','attr')
+
+# the scan and its inverse inherit the property
+Flow('scan','dat','vscan slowness=y half=n')
+Flow('scan.attr','scan','attr')
+Flow('back','scan','velmod slowness=y half=n')
+Flow('back.attr','back','attr')
+
+for case in ('dat','scan','back'):
+    # fails when the attr listing mentions nan
+    Command(case+'.nonan',case+'.attr','! grep -qi nan $SOURCE && echo ok > $TARGET')
+
+Default('dat.nonan','scan.nonan','back.nonan')
+
+End()
