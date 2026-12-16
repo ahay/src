@@ -177,6 +177,7 @@ int main(int argc, char* argv[])
 	timage = (float****) sf_alloc(uts,sizeof(float***));
 	for (its=0; its < uts; its++) {
 	    timage[its] = sf_floatalloc3(n1,n2,2*nh+1);
+	    memset(timage[its][0][0], 0, (size_t)n1*n2*(2*nh+1)*sizeof(float));
 	}
     } else {
 	timg = NULL;
@@ -197,6 +198,7 @@ int main(int argc, char* argv[])
     image = (float****) sf_alloc(uts,sizeof(float***));
     for (its=0; its < uts; its++) {
 	image[its] = sf_floatalloc3(n1,n2,2*nh+1);
+	memset(image[its][0][0], 0, (size_t)n1*n2*(2*nh+1)*sizeof(float));
     }
     
     Numeric = (void**) sf_alloc(uts,sizeof(void*));
