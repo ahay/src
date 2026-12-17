@@ -80,13 +80,13 @@ void fdip(float *in,float *out,
 	
     if(dim != 1) /* need inline */
     {
-	fdip_dim2(u1,out,mask[0]);
+	fdip_dim2(u1,out,mask?mask[0]:NULL);
 	out += n;
     }
 
     if(dim != 0) /* need xline */
     {
-	fdip_dim3(u1,out,mask[1]);
+	fdip_dim3(u1,out,mask?mask[1]:NULL);
     }
 }
 
