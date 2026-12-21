@@ -2749,7 +2749,7 @@ void lstri(sf_file Fdat, sf_file Fmwt, sf_file Fsrc, sf_mpi *mpipar, sf_acqui ac
 /*< passive source inversion >*/
 {
     float **dd, ***ww, ***mwt;
-    int nturn, iturn, is;
+    int nturn, iturn;
 
     /*
 #ifdef _OPENMP
@@ -2769,7 +2769,7 @@ void lstri(sf_file Fdat, sf_file Fmwt, sf_file Fsrc, sf_mpi *mpipar, sf_acqui ac
     shot_gather_begin();
 
     for(iturn=0; iturn<nturn; iturn++){
-        is=iturn*mpipar->numprocs+mpipar->cpuid;
+        int is=iturn*mpipar->numprocs+mpipar->cpuid;
         if(is<acpar->ns){
             if (paspar->inv) {
                 /* read data */

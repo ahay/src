@@ -105,7 +105,6 @@ void prertm2_oper(bool adj, float **mm)
     int ix, iz, is, it, ir, rx, v1, v2;
     float **u0, **u1, **u2, **temp, **permm, **sou2, ***wave, **localsum;
     float **dd;
-    int iturn;
     
     if(adj) memset(mm[0], 0, nz*nvx*sizeof(float));
     
@@ -191,7 +190,8 @@ void prertm2_oper(bool adj, float **mm)
         MPI_Reduce(localsum[0], mm[0], nz*nvx, MPI_FLOAT, MPI_SUM, 0, MPI_COMM_WORLD);
         
     }else{/* modeling */
-        
+        int iturn;
+
         shot_gather_begin();
 
         for(is=cpuid, iturn=0; iturn*numprocs<ns; is+=numprocs, iturn++){

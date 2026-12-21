@@ -13,15 +13,14 @@ static inline void shot_gather_write_raw(float *dd, size_t count, int iturn, int
    Ranks past the last shot send nothing. Rank 0 holds one record at a time and
    messages are chunked so that the MPI int count cannot overflow. */
 {
-	float *buf=NULL;
 	size_t off, len, nfloat=cmplx? 2*count: count;
-	int r;
 	MPI_Status status;
 
 	if(cpuid==0){
+		float *buf=NULL;
 		if(cmplx) sf_complexwrite((sf_complex*)dd, count, Fdat);
 		else sf_floatwrite(dd, count, Fdat);
-		for(r=1; r<numprocs; r++){
+		for(int r=1; r<numprocs; r++){
 			if(iturn*numprocs+r>=ns) break;
 			if(buf==NULL) buf=sf_floatalloc(nfloat);
 			for(off=0; off<nfloat; off+=len){
