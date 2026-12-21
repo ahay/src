@@ -22,6 +22,8 @@
 #include "fwi_commons.h"
 /*^*/
 
+#include "_shotgather.h"
+
 void forward_modeling(sf_file Fdat, sf_mpi *mpipar, sf_sou soupar, sf_acqui acpar, sf_vec_s array, sf_encode encodepar, bool verb)
 /*< acoustic forward modeling >*/
 {
@@ -33,11 +35,8 @@ void forward_modeling(sf_file Fdat, sf_mpi *mpipar, sf_sou soupar, sf_acqui acpa
 	float **vv, **dd;
 	float **p0, **p1, **p2, **term, **tmparray, **rr;
 
-	FILE *swap;
+	int iturn;
 
-	MPI_Comm comm=MPI_COMM_WORLD;
-
-	swap=fopen("temswap.bin", "wb+");
 
 	padnz=acpar->padnz;
 	padnx=acpar->padnx;
@@ -68,7 +67,14 @@ void forward_modeling(sf_file Fdat, sf_mpi *mpipar, sf_sou soupar, sf_acqui acpa
 	/* padding and convert vector to 2-d array */
 	pad2d(array->vv, vv, nz, nx, nb);
 
-	for(is=mpipar->cpuid; is<acpar->ns; is+=mpipar->numprocs){
+	shot_gather_begin();
+
+	for(is=mpipar->cpuid, iturn=0; iturn*mpipar->numprocs<acpar->ns; is+=mpipar->numprocs, iturn++){
+		if(is>=acpar->ns){
+			memset(dd[0], 0, nr*nt*sizeof(float));
+			shot_gather_write(dd[0], nr*nt, iturn, mpipar->numprocs, acpar->ns, mpipar->cpuid, Fdat);
+			continue;
+		}
 		sf_warning("###### is=%d ######", is+1);
 
 		memset(dd[0], 0., nr*nt*sizeof(float));
@@ -125,25 +131,8 @@ void forward_modeling(sf_file Fdat, sf_mpi *mpipar, sf_sou soupar, sf_acqui acpa
 			apply_sponge(p1, acpar->bc, padnx, padnz, nb);
 		} // end of time loop
 
-		fseeko(swap, is*nr*nt*sizeof(float), SEEK_SET);
-		fwrite(dd[0], sizeof(float), nr*nt, swap);
+		shot_gather_write(dd[0], nr*nt, iturn, mpipar->numprocs, acpar->ns, mpipar->cpuid, Fdat);
 	}// end of shot loop
-	fclose(swap);
-	MPI_Barrier(comm);
-
-	/* transfer data to Fdat */
-	if(mpipar->cpuid==0){
-		swap=fopen("temswap.bin", "rb");
-		for(is=0; is<acpar->ns; is++){
-			fseeko(swap, is*nr*nt*sizeof(float), SEEK_SET);
-			if (!fread(dd[0], sizeof(float), nr*nt, swap))
-				abort();
-			sf_floatwrite(dd[0], nr * nt, Fdat);
-		}
-		fclose(swap);
-		remove("temswap.bin");
-	}
-	MPI_Barrier(comm);
 	
 	/* release allocated memory */
 	free(*p0); free(p0); free(*p1); free(p1);
@@ -163,11 +152,8 @@ void forward_modeling_q(sf_file Fdat, sf_mpi *mpipar, sf_sou soupar, sf_acqui ac
 	float **vv, **tau, **taus, **dd;
 	float **p0, **p1, **p2, **r1, **r2, **term, **tmparray, *rr;
 
-	FILE *swap;
+	int iturn;
 
-	MPI_Comm comm=MPI_COMM_WORLD;
-
-	swap=fopen("temswap.bin", "wb+");
 
 	padnz=acpar->padnz;
 	padnx=acpar->padnx;
@@ -205,7 +191,14 @@ void forward_modeling_q(sf_file Fdat, sf_mpi *mpipar, sf_sou soupar, sf_acqui ac
 	pad2d(array->tau, tau, nz, nx, nb);
 	pad2d(array->taus, taus, nz, nx, nb);
 
-	for(is=mpipar->cpuid; is<acpar->ns; is+=mpipar->numprocs){
+	shot_gather_begin();
+
+	for(is=mpipar->cpuid, iturn=0; iturn*mpipar->numprocs<acpar->ns; is+=mpipar->numprocs, iturn++){
+		if(is>=acpar->ns){
+			memset(dd[0], 0, nr*nt*sizeof(float));
+			shot_gather_write(dd[0], nr*nt, iturn, mpipar->numprocs, acpar->ns, mpipar->cpuid, Fdat);
+			continue;
+		}
 		sf_warning("###### is=%d ######", is+1);
 
 		memset(dd[0], 0., nr*nt*sizeof(float));
@@ -252,25 +245,8 @@ void forward_modeling_q(sf_file Fdat, sf_mpi *mpipar, sf_sou soupar, sf_acqui ac
 			apply_sponge(r1, acpar->bc, padnx, padnz, nb);
 		} // end of time loop
 
-		fseeko(swap, is*nr*nt*sizeof(float), SEEK_SET);
-		fwrite(dd[0], sizeof(float), nr*nt, swap);
+		shot_gather_write(dd[0], nr*nt, iturn, mpipar->numprocs, acpar->ns, mpipar->cpuid, Fdat);
 	}// end of shot loop
-	fclose(swap);
-	MPI_Barrier(comm);
-
-	/* transfer data to Fdat */
-	if(mpipar->cpuid==0){
-		swap=fopen("temswap.bin", "rb");
-		for(is=0; is<acpar->ns; is++){
-			fseeko(swap, is*nr*nt*sizeof(float), SEEK_SET);
-			if (!fread(dd[0], sizeof(float), nr*nt, swap))
-				abort();
-			sf_floatwrite(dd[0], nr * nt, Fdat);
-		}
-		fclose(swap);
-		remove("temswap.bin");
-	}
-	MPI_Barrier(comm);
 	
 	/* release allocated memory */
 	free(*p0); free(p0); free(*p1); free(p1);
@@ -478,12 +454,9 @@ void forward_modeling_dq(sf_file Fdat, sf_mpi *mpipar, sf_sou soupar, sf_acqui a
 	float **vv, **den, **v2d, **iden, **tau, **taus, **dd;
 	float **p, **vx, **vz, **r1, **r2, **term, **term1, *rr, *ww;
 
-	FILE *swap;
+	int iturn;
 	sf_file Fwav;
 
-	MPI_Comm comm=MPI_COMM_WORLD;
-
-	swap=fopen("temswap.bin", "wb+");
 	Fwav=sf_output("Fwav");
 
 	padnz=acpar->padnz;
@@ -546,7 +519,14 @@ void forward_modeling_dq(sf_file Fdat, sf_mpi *mpipar, sf_sou soupar, sf_acqui a
 			}
 	}
 
-	for(is=mpipar->cpuid; is<acpar->ns; is+=mpipar->numprocs){
+	shot_gather_begin();
+
+	for(is=mpipar->cpuid, iturn=0; iturn*mpipar->numprocs<acpar->ns; is+=mpipar->numprocs, iturn++){
+		if(is>=acpar->ns){
+			memset(dd[0], 0, nr*nt*sizeof(float));
+			shot_gather_write(dd[0], nr*nt, iturn, mpipar->numprocs, acpar->ns, mpipar->cpuid, Fdat);
+			continue;
+		}
 		sf_warning("###### is=%d ######", is+1);
 
 		memset(dd[0], 0., nr*nt*sizeof(float));
@@ -623,27 +603,10 @@ void forward_modeling_dq(sf_file Fdat, sf_mpi *mpipar, sf_sou soupar, sf_acqui a
 			apply_sponge(r1, acpar->bc, padnx, padnz, nb);
 		} // end of time loop
 
-		fseeko(swap, is*nr*nt*sizeof(float), SEEK_SET);
-		fwrite(dd[0], sizeof(float), nr*nt, swap);
+		shot_gather_write(dd[0], nr*nt, iturn, mpipar->numprocs, acpar->ns, mpipar->cpuid, Fdat);
 	}// end of shot loop
-	fclose(swap);
-	MPI_Barrier(comm);
 
 	sf_fileclose(Fwav);
-
-	/* transfer data to Fdat */
-	if(mpipar->cpuid==0){
-		swap=fopen("temswap.bin", "rb");
-		for(is=0; is<acpar->ns; is++){
-			fseeko(swap, is*nr*nt*sizeof(float), SEEK_SET);
-			if (!fread(dd[0], sizeof(float), nr*nt, swap))
-				abort();
-			sf_floatwrite(dd[0], nr * nt, Fdat);
-		}
-		fclose(swap);
-		remove("temswap.bin");
-	}
-	MPI_Barrier(comm);
 	
 	/* release allocated memory */
 	free(*vv); free(vv); free(*den); free(den);
@@ -667,11 +630,8 @@ void forward_modeling_gn(sf_file Fdat, sf_mpi *mpipar, sf_sou soupar, sf_acqui a
 	float **vv, **dd;
 	float **p0, **p1, **p2, **term, **tmparray, *rr;
 
-	FILE *swap;
+	int iturn;
 
-	MPI_Comm comm=MPI_COMM_WORLD;
-
-	swap=fopen("temswap.bin", "wb+");
 
 	padnz=acpar->padnz;
 	padnx=acpar->padnx;
@@ -702,7 +662,14 @@ void forward_modeling_gn(sf_file Fdat, sf_mpi *mpipar, sf_sou soupar, sf_acqui a
 	/* padding and convert vector to 2-d array */
 	pad2d(array->vv, vv, nz, nx, nb);
 
-	for(is=mpipar->cpuid; is<acpar->ns; is+=mpipar->numprocs){
+	shot_gather_begin();
+
+	for(is=mpipar->cpuid, iturn=0; iturn*mpipar->numprocs<acpar->ns; is+=mpipar->numprocs, iturn++){
+		if(is>=acpar->ns){
+			memset(dd[0], 0, nr*nt*sizeof(float));
+			shot_gather_write(dd[0], nr*nt, iturn, mpipar->numprocs, acpar->ns, mpipar->cpuid, Fdat);
+			continue;
+		}
 		sf_warning("###### is=%d ######", is+1);
 
 		memset(dd[0], 0., nr*nt*sizeof(float));
@@ -748,25 +715,8 @@ void forward_modeling_gn(sf_file Fdat, sf_mpi *mpipar, sf_sou soupar, sf_acqui a
 			apply_sponge(p1, acpar->bc, padnx, padnz, nb);
 		} // end of time loop
 
-		fseeko(swap, is*nr*nt*sizeof(float), SEEK_SET);
-		fwrite(dd[0], sizeof(float), nr*nt, swap);
+		shot_gather_write(dd[0], nr*nt, iturn, mpipar->numprocs, acpar->ns, mpipar->cpuid, Fdat);
 	}// end of shot loop
-	fclose(swap);
-	MPI_Barrier(comm);
-
-	/* transfer data to Fdat */
-	if(mpipar->cpuid==0){
-		swap=fopen("temswap.bin", "rb");
-		for(is=0; is<acpar->ns; is++){
-			fseeko(swap, is*nr*nt*sizeof(float), SEEK_SET);
-			if (!fread(dd[0], sizeof(float), nr*nt, swap))
-				abort();
-			sf_floatwrite(dd[0], nr * nt, Fdat);
-		}
-		fclose(swap);
-		remove("temswap.bin");
-	}
-	MPI_Barrier(comm);
 	
 	/* release allocated memory */
 	free(*p0); free(p0); free(*p1); free(p1);

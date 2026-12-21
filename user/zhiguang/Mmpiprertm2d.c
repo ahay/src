@@ -18,6 +18,7 @@
 */
 #include <rsf.h>
 #include <mpi.h>
+#include "_shotgather.h"
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -104,9 +105,7 @@ void prertm2_oper(bool adj, float **mm)
     int ix, iz, is, it, ir, rx, v1, v2;
     float **u0, **u1, **u2, **temp, **permm, **sou2, ***wave, **localsum;
     float **dd;
-    FILE *swap;
-    
-    swap=fopen("temswap.bin","wb+");
+    int iturn;
     
     if(adj) memset(mm[0], 0, nz*nvx*sizeof(float));
     
@@ -193,7 +192,14 @@ void prertm2_oper(bool adj, float **mm)
         
     }else{/* modeling */
         
-        for(is=cpuid; is<ns; is+=numprocs){
+        shot_gather_begin();
+
+        for(is=cpuid, iturn=0; iturn*numprocs<ns; is+=numprocs, iturn++){
+            if(is>=ns){
+                memset(dd[0], 0, nr*nt*sizeof(float));
+                shot_gather_write(dd[0], nr*nt, iturn, numprocs, ns, cpuid, out);
+                continue;
+            }
             if(verb) sf_warning("ishot @@@ nshot: %d %d cpuid=%d modeling", is+1, ns, cpuid);
             
             get_padvv(is);
@@ -258,22 +264,8 @@ void prertm2_oper(bool adj, float **mm)
                 }
             } //end of it
             
-            fseeko(swap, is*nr*nt*sizeof(float), 0);
-            fwrite(dd[0], sizeof(float)*nt, nr, swap);
+            shot_gather_write(dd[0], nr*nt, iturn, numprocs, ns, cpuid, out);
         }// end of shot
-        MPI_Barrier(MPI_COMM_WORLD);
-        
-        if(cpuid==0){
-            for(is=0; is<ns; is++){
-                fseeko(swap, is*nr*nt*sizeof(float), 0);
-                if (!fread(dd[0], sizeof(float)*nt, nr, swap))
-                    abort();
-                sf_floatwrite(dd[0], nr * nt, out);
-            }
-            fclose(swap);
-            remove("temswap.bin");                     
-        }
-        MPI_Barrier(MPI_COMM_WORLD);
     }// end of if
 }
 

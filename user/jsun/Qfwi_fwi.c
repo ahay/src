@@ -23,6 +23,8 @@
 #include "Qfwi_gradient.h"
 /*^*/
 
+#include "_shotgather.h"
+
 void fwi(sf_file Fdat, sf_file Finv, sf_file Fgrad, sf_mpi *mpipar, sf_sou soupar, sf_acqui acpar, sf_vec array, sf_fwi fwipar, sf_optim optpar, bool verb, int media)
 /*< fwi >*/
 {
@@ -120,21 +122,7 @@ void lstri(sf_file Fdat, sf_file Fmwt, sf_file Fsrc, sf_mpi *mpipar, sf_acqui ac
 /*< passive source inversion >*/
 {
     float **dd, ***ww, ***mwt;
-    int nturn, iturn, is, rdn;
-    char filename[20]="tempbin",srdn[20];
-    FILE *temp;
-    MPI_Comm comm=MPI_COMM_WORLD;
-
-    if (mpipar->cpuid==0) {
-        srand(time(NULL));
-        rdn = rand()%1000000000;
-        sprintf(srdn,"%d",rdn);
-        strcat(filename,srdn);
-    }
-    MPI_Bcast(filename, 20, MPI_CHAR, 0, comm);
-    if(verb && mpipar->cpuid==0) sf_warning("filename=%s",filename);
-
-    temp=fopen(filename, "wb+");
+    int nturn, iturn, is;
 
     /*
 #ifdef _OPENMP
@@ -150,6 +138,8 @@ void lstri(sf_file Fdat, sf_file Fmwt, sf_file Fsrc, sf_mpi *mpipar, sf_acqui ac
 
     if(acpar->ns%mpipar->numprocs==0) nturn=acpar->ns/mpipar->numprocs;
     else nturn=acpar->ns/mpipar->numprocs+1;
+
+    shot_gather_begin();
 
     for(iturn=0; iturn<nturn; iturn++){
         is=iturn*mpipar->numprocs+mpipar->cpuid;
@@ -169,41 +159,15 @@ void lstri(sf_file Fdat, sf_file Fmwt, sf_file Fsrc, sf_mpi *mpipar, sf_acqui ac
 
             if (paspar->inv) {
                 /* write source */
-                fseeko(temp, is*acpar->nz*acpar->nx*acpar->nt*sizeof(float), SEEK_SET);
-                fwrite(ww[0][0], sizeof(float), acpar->nz*acpar->nx*acpar->nt, temp);
                 if (NULL!=Fmwt && is==0) sf_floatwrite(mwt[0][0], acpar->nz*acpar->nx*acpar->nt, Fmwt);
+                shot_gather_write(ww[0][0], (size_t)acpar->nz*acpar->nx*acpar->nt, iturn, mpipar->numprocs, acpar->ns, mpipar->cpuid, Fsrc);
             } else {
                 /* write data */
-                fseeko(temp, is*acpar->nt*acpar->nx*sizeof(float), SEEK_SET);
-                fwrite(dd[0], sizeof(float), acpar->nt*acpar->nx, temp);
+                shot_gather_write(dd[0], (size_t)acpar->nt*acpar->nx, iturn, mpipar->numprocs, acpar->ns, mpipar->cpuid, Fdat);
             }
 
         } /* if is<ns */
     }
-    fclose(temp);
-    MPI_Barrier(comm);
-    
-    if(mpipar->cpuid==0) {
-        temp=fopen(filename, "rb");
-        if (paspar->inv) {
-            for(is=0; is<acpar->ns; is++){
-                fseeko(temp, is*acpar->nz*acpar->nx*acpar->nt*sizeof(float), SEEK_SET);
-                if (!fread(ww[0][0], sizeof(float), acpar->nz*acpar->nx*acpar->nt, temp))
-                    abort();
-                sf_floatwrite(ww[0][0], acpar->nz * acpar->nx * acpar->nt, Fsrc);
-            }
-        } else {
-            for(is=0; is<acpar->ns; is++){
-                fseeko(temp, is*acpar->nt*acpar->nx*sizeof(float), SEEK_SET);
-                if (!fread(dd[0], sizeof(float), acpar->nt*acpar->nx, temp))
-                    abort();
-                sf_floatwrite(dd[0], acpar->nt * acpar->nx, Fdat);
-            }
-        }
-        fclose(temp);
-        remove(filename);
-    }
-    MPI_Barrier(comm);
 
     /* close */
     free(*dd); free(dd); 

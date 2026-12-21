@@ -19,6 +19,7 @@
 
 #include <rsf.h>
 #include <mpi.h>
+#include "_shotgather.h"
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -40,7 +41,7 @@ void cal_div(float **p1, float **term);
 int main(int argc, char* argv[])
 {
 	bool verb;
-	int ix, iz, is, ir, it, ib;
+	int ix, iz, is, ir, it, ib, iturn;
 	int ns, nr, sx, rx, sz, rz, rectx, rectz;
 	int ds_v, dr_v, s0_v, r0_v;
 	int cpuid, numprocs;
@@ -49,8 +50,6 @@ int main(int argc, char* argv[])
 	float tmp, coef;
 	float **vv, *ww, **dd, **irho;
 	float **read, **p0, **p1, **p2, *rr, **term, **tmparray;
-
-	FILE *swap;
 
 	MPI_Comm comm=MPI_COMM_WORLD;
 
@@ -70,8 +69,6 @@ int main(int argc, char* argv[])
 	Frho = sf_input("rho"); /* density */
 	Fw = sf_input("wavelet"); /* source wavelet */
 	Fdat = sf_output("--output"); /* shot data */
-
-	swap=fopen("temswap.bin","wb+");
 
 	if (!sf_histint(Fv, "n1", &nz)) sf_error("No n1= in input"); 
 	if (!sf_histint(Fv, "n2", &nx)) sf_error("No n2= in input");
@@ -183,7 +180,14 @@ int main(int argc, char* argv[])
         dz2=dz*dz;
 
         /* shot loop */
-        for (is=cpuid; is<ns; is+=numprocs){
+        shot_gather_begin();
+
+        for (is=cpuid, iturn=0; iturn*numprocs<ns; is+=numprocs, iturn++){
+            if(is>=ns){
+                memset(dd[0], 0, nr*nt*sizeof(float));
+                shot_gather_write(dd[0], nr*nt, iturn, numprocs, ns, cpuid, Fdat);
+                continue;
+            }
 
             sf_warning("### is=%d ###", is+1);
 
@@ -251,27 +255,8 @@ int main(int argc, char* argv[])
                 apply_sponge(p1);
             } // end of time loop
 
-            fseeko(swap, is*nr*nt*sizeof(float), SEEK_SET);
-            fwrite(dd[0], sizeof(float), nr*nt, swap);
-
+            shot_gather_write(dd[0], nr*nt, iturn, numprocs, ns, cpuid, Fdat);
         }// end of shot loop
-        fclose(swap);
-        MPI_Barrier(comm);
-
-        /* transfer data to Fdat */
-        if(cpuid==0){
-            swap=fopen("temswap.bin", "rb");
-            for(is=0; is<ns; is++){
-                fseeko(swap, is*nr*nt*sizeof(float), SEEK_SET);
-                if (!fread(dd[0], sizeof(float), nr*nt, swap))
-					abort();
-				sf_floatwrite(dd[0], nr * nt, Fdat);
-			}
-            fclose(swap);
-            remove("temswap.bin");
-        }
-        MPI_Barrier(comm);
-
         free(*vv); free(vv);
         free(*rho); free(rho);
         free(bc);

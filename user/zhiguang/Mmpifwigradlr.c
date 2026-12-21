@@ -28,6 +28,7 @@
 #include <math.h>
 
 #include "fftomp.h"
+#include "_shotgather.h"
 
 void reflgen(int nzb, int nxb, int spz, int spx,
              int rectz, int rectx, int nrep, /*smoothing parameters*/
@@ -92,7 +93,6 @@ int main(int argc, char* argv[])
 
 	sf_file Fsrc, Fvel, Fq=NULL, Fleft, Fright, Fleftb=NULL, Frightb=NULL, Fdat, Fmisfit=NULL, Fgrad=NULL;
 	sf_file Fwav, Fwav2, Fres;
-	FILE *swap=NULL;
 
 	MPI_Comm comm = MPI_COMM_WORLD;
 
@@ -114,7 +114,6 @@ int main(int argc, char* argv[])
 	Fright = sf_input("Fright"); /* left matrix */
 	if (function == 1)
 	{
-		swap = fopen("tempswap.bin", "wb+");
 		Fdat = sf_output("Fdat");
 	}
 	else
@@ -326,6 +325,8 @@ int main(int argc, char* argv[])
 	/*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
 
 	/* shot loop */
+	shot_gather_begin();
+
 	for(is=cpuid; is<ns; is+=numprocs){
 		if(function==1) sf_warning("########### is=%d, ns=%d ############", is+1, ns);
 
@@ -516,9 +517,7 @@ int main(int argc, char* argv[])
 		}
 
 		if(function==1){
-			/* write data into disk */
-			fseeko(swap, is*nr*nt*sizeof(float complex), SEEK_SET);
-			fwrite(pp[0], sizeof(float complex)*nt, nr, swap);
+			shot_gather_write_complex(pp[0], (size_t)nr*nt, is/numprocs, numprocs, ns, cpuid, Fdat);
 		}else{
 			/* read data */
 			sf_seek(Fdat, is*nr*nt*sizeof(float complex), SEEK_SET);
@@ -695,24 +694,11 @@ int main(int argc, char* argv[])
 		} // function==3
 
 	} // end of shot
-	fclose(swap);
 	MPI_Barrier(comm);
 
 	/*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
 	
 	if(function==1){
-		if(cpuid==0){
-			swap=fopen("tempswap.bin","r");
-			for(is=0; is<ns; is++){
-				fseeko(swap, is*nr*nt*sizeof(float complex), SEEK_SET);
-				if (!fread(pp[0], sizeof(float complex), nr*nt, swap))
-					abort();
-				sf_complexwrite(pp[0], nr * nt, Fdat);
-			}
-			fclose(swap);
-			remove("tempswap.bin");
-		}
-
 		sf_fileclose(Fdat);
 	}else{
 		/* reduce misfit */
