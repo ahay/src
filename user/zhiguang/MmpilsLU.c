@@ -18,6 +18,7 @@
 */
 #include <rsf.h>
 #include <mpi.h>
+#include "_shotgather.h"
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -43,11 +44,10 @@ int main(int argc, char* argv[])
     int n1, nw, nr, ns, nd, n12, rect1, m1, mm, tshift, **index;
     float **d, **dd, **p, **pp, **f1, **f2, ***f, **g1, **g2,   *str, **smooth, ***a, ***a1, **b, **tmp, meand, meanp, d1, o1, dw, w0, w, dr, r0, ds, s0;
 
-	int cpuid, numprocs;
+	int cpuid, numprocs, iturn;
 	MPI_Comm comm=MPI_COMM_WORLD;
 
     sf_file dat, flt, mat, adj1=NULL, adj2=NULL;
-	FILE *swap0, *swap1=NULL, *swap2=NULL;
 
     sf_init(argc,argv);
 	MPI_Init(&argc, &argv);
@@ -64,12 +64,9 @@ int main(int argc, char* argv[])
     dat = sf_input("obs");
 	mat = sf_input("input");
 	flt = sf_output("output");
-	swap0=fopen("temswap0.bin", "wb+");
 	if(adjsrc){
 		adj1 = sf_output("adj1");
-		swap1=fopen("temswap1.bin", "wb+");
 		adj2 = sf_output("adj2");
-		swap2=fopen("temswap2.bin", "wb+");
 	}
 
 	if(SF_FLOAT != sf_gettype(dat)) sf_error("Need float input");
@@ -173,7 +170,17 @@ int main(int argc, char* argv[])
     index = sf_intalloc2(n1+1, nw);
 	bandSmooth(rect1, n1, smooth);
 
-	for(is=cpuid; is<ns; is+=numprocs){
+	shot_gather_begin();
+
+	for(is=cpuid, iturn=0; iturn*numprocs<ns; is+=numprocs, iturn++){
+		if(is>=ns){
+			shot_gather_write(f[0][0], (size_t)nr*n12, iturn, numprocs, ns, cpuid, flt);
+			if(adjsrc){
+				shot_gather_write(d[0], nd, iturn, numprocs, ns, cpuid, adj1);
+				shot_gather_write(p[0], nd, iturn, numprocs, ns, cpuid, adj2);
+			}
+			continue;
+		}
 
 		sf_seek(dat, is*nd*sizeof(float), SEEK_SET);
 		sf_floatread(d[0],nd,dat);
@@ -367,38 +374,13 @@ int main(int argc, char* argv[])
 			}
 		} // end of ir
 			
-		fseeko(swap0, is*nr*n12*sizeof(float), SEEK_SET);
-		fwrite(f[0][0], sizeof(float), nr*n12, swap0);
-		fseeko(swap1, is*nd*sizeof(float), SEEK_SET);
-		fwrite(d[0], sizeof(float), nd, swap1);
-		fseeko(swap2, is*nd*sizeof(float), SEEK_SET);
-		fwrite(p[0], sizeof(float), nd, swap2);
-	} //end of is
-	fclose(swap0); fclose(swap1); fclose(swap2);
-	MPI_Barrier(comm);
-
-	/* transfer data to Ffile */
-	if(cpuid==0){
-		swap0=fopen("temswap0.bin", "rb");
-		swap1=fopen("temswap1.bin", "rb");
-		swap2=fopen("temswap2.bin", "rb");
-		for(is=0; is<ns; is++){
-			fseeko(swap0, is*nr*n12*sizeof(float), SEEK_SET);
-			if (!fread(f[0][0], sizeof(float), nr*n12, swap0))
-				abort();
-			sf_floatwrite(f[0][0], nr * n12, flt);
-			fseeko(swap1, is*nd*sizeof(float), SEEK_SET);
-			if (!fread(d[0], sizeof(float), nd, swap1))
-				abort();
-			sf_floatwrite(d[0], nd, adj1);
-			fseeko(swap2, is*nd*sizeof(float), SEEK_SET);
-			if (!fread(p[0], sizeof(float), nd, swap2))
-				abort();
-			sf_floatwrite(p[0], nd, adj2);
+		shot_gather_write(f[0][0], (size_t)nr*n12, iturn, numprocs, ns, cpuid, flt);
+		if(adjsrc){
+			shot_gather_write(d[0], nd, iturn, numprocs, ns, cpuid, adj1);
+			shot_gather_write(p[0], nd, iturn, numprocs, ns, cpuid, adj2);
 		}
-		fclose(swap0); fclose(swap1); fclose(swap2);
-		remove("temswap0.bin"); remove("temswap1.bin"); remove("temswap2.bin");
-	}
+	} //end of is
+
 	MPI_Barrier(comm);
 
 	MPI_Finalize();

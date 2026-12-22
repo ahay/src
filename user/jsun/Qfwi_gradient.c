@@ -28,6 +28,8 @@
 #include <stdlib.h>
 /*^*/
 
+#include "_shotgather.h"
+
 static bool verb, first;
 static int cpuid, numprocs, nturn;
 static int nz, nx, nzx, padnz, padnx, padnzx, nb, nt;
@@ -683,10 +685,8 @@ static sf_butter blo=NULL, bhi=NULL;
 void gradient_pas_init(sf_file Fdat, sf_file Fsrc, sf_file Fmwt, sf_mpi *mpipar, sf_sou soupar, sf_acqui acpar, sf_vec array, sf_fwi fwipar, sf_pas paspar, bool verb1)
 /*< initialize >*/
 {
-        float **dwt=NULL,***mwt,***wwt;
-        int it,ix,iz,iturn,is,rdn;
-        char filename[20]="tempbin",srdn[100000];
-        FILE *temp;
+        float **dwt=NULL,***mwt;
+        int it,ix,iz,iturn,is;
 
 	verb=verb1;
 	first=true; // only at the first iteration, need to calculate the gradient scaling parameter
@@ -731,17 +731,6 @@ void gradient_pas_init(sf_file Fdat, sf_file Fsrc, sf_file Fmwt, sf_mpi *mpipar,
 
 	bc=acpar->bc;
 
-        if (cpuid==0) {
-            srand(time(NULL));
-            rdn = rand()%1000000000;
-            sprintf(srdn,"%d",rdn);
-            strcat(filename,srdn);
-        }
-	MPI_Bcast(filename, 20, MPI_CHAR, 0, comm);
-        if(verb && cpuid==0) sf_warning("filename=%s",filename);
-
-        temp=fopen(filename, "wb+");
-
 	if(ns%numprocs==0) nturn=ns/numprocs;
 	else nturn=ns/numprocs+1;
 
@@ -749,7 +738,6 @@ void gradient_pas_init(sf_file Fdat, sf_file Fsrc, sf_file Fmwt, sf_mpi *mpipar,
         dd  = sf_floatalloc3(nt, nx, nturn);
         ww3 = sf_floatalloc4(nz, nx, nt, nturn);
         gwt = sf_floatalloc4(nz, nx, nt, nturn);
-        wwt = sf_floatalloc3(nz, nx, nt); /* temporary output var */
         if (!paspar->onlyvel) {
             mwt = sf_floatalloc3(nz, nx, nt); /* src model weight */
             /*
@@ -767,6 +755,8 @@ void gradient_pas_init(sf_file Fdat, sf_file Fsrc, sf_file Fmwt, sf_mpi *mpipar,
         }
 
         /* read data/source */
+        shot_gather_begin();
+
         for(iturn=0; iturn<nturn; iturn++){
             is=iturn*numprocs+cpuid;
             if(is<ns){
@@ -781,8 +771,7 @@ void gradient_pas_init(sf_file Fdat, sf_file Fsrc, sf_file Fmwt, sf_mpi *mpipar,
                     /* linear inversion of source */
                     lstri_op(dd[iturn], dwt, ww3[iturn], mwt, acpar, array, paspar, verb);
                     /* write source */
-                    fseeko(temp, is*nz*nx*nt*sizeof(float), SEEK_SET);
-                    fwrite(ww3[iturn][0][0], sizeof(float), nz*nx*nt, temp);
+                    shot_gather_write(ww3[iturn][0][0], (size_t)nz*nx*nt, iturn, numprocs, ns, cpuid, Fsrc);
                     if (NULL!=Fmwt && is==0) sf_floatwrite(mwt[0][0], nz*nx*nt, Fmwt);
                 }
 
@@ -814,21 +803,6 @@ void gradient_pas_init(sf_file Fdat, sf_file Fsrc, sf_file Fmwt, sf_mpi *mpipar,
                 }
             } /* if is<ns */
         }
-        fclose(temp);
-        MPI_Barrier(comm);
-
-        if(!paspar->onlyvel && cpuid==0) {
-            temp=fopen(filename, "rb");
-            for(is=0; is<ns; is++){
-                fseeko(temp, is*nz*nx*nt*sizeof(float), SEEK_SET);
-                if (nz*nx*nt != fread(wwt[0][0], sizeof(float), nz*nx*nt, temp))
-		    sf_error ("%s: trouble reading:",__FILE__);
-                sf_floatwrite(wwt[0][0], nz*nx*nt, Fsrc);
-            }
-            fclose(temp);
-            remove(filename);
-        }
-        MPI_Barrier(comm);
 
 	/* data residual weights */
 	wtn1=(wt1-acpar->t0)/dt+0.5;
@@ -850,7 +824,6 @@ void gradient_pas_init(sf_file Fdat, sf_file Fsrc, sf_file Fmwt, sf_mpi *mpipar,
 	if(soupar->flo > 0.0001) blo=sf_butter_init(false, soupar->flo, 3);
 	if(soupar->fhi < 0.5-0.0001) bhi=sf_butter_init(true, soupar->fhi, 3);
 
-        free(**wwt); free(*wwt); free(wwt);
         if (NULL!=mwt) { free(**mwt); free(*mwt); free(mwt); }
 	return;
 }
