@@ -1206,7 +1206,6 @@ void gradient_vhat0(float *x, float *fcost, float *grad)
 
 //		/* check the data residual */
 		if(is==ns/2) sf_floatwrite(pp[0], nr*nt, Fres);
-		sf_fileclose(Fres);
 		
 		/* initialization */
 		memset(px[0], 0., padnzx*sizeof(float));
@@ -1355,6 +1354,7 @@ void gradient_vhat0(float *x, float *fcost, float *grad)
 
 		} // end of time loop
 	}// end of shot loop
+	sf_fileclose(Fres);
 	MPI_Barrier(comm);
 	
 	/* misfit reduction */
@@ -1565,7 +1565,6 @@ void gradient_i(float *x, float *fcost, float *grad)
 
 		/* check the data residual */
 		if(is==ns/2) sf_floatwrite(pp[0], nr*nt, Fres);
-		sf_fileclose(Fres);
 
 		/* initialization */
 		memset(px[0], 0., padnzx*sizeof(float));
@@ -1648,6 +1647,7 @@ void gradient_i(float *x, float *fcost, float *grad)
 
 		} // end of time loop
 	}// end of shot loop
+	sf_fileclose(Fres);
 	MPI_Barrier(comm);
 	
 	/* misfit reduction */
