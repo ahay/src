@@ -282,7 +282,6 @@ void gradient_standard(float *x, float *fcost, float *grad)
 
 		/* check the data residual */
 		if(is==ns/2) sf_floatwrite(pp[0], nr*nt, Fres);
-		sf_fileclose(Fres);
 
 		/* initialization */
 		memset(p0[0], 0., padnzx*sizeof(float));
@@ -343,6 +342,7 @@ void gradient_standard(float *x, float *fcost, float *grad)
 			apply_sponge(p1, bc, padnx, padnz, nb);
 		} // end of time loop
 	}// end of shot loop
+	sf_fileclose(Fres);
 	MPI_Barrier(comm);
 	
 	/* misfit reduction */
